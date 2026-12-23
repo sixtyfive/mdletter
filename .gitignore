@@ -1,11 +1,11 @@
 *.pdf
 *.html
+!templates/**/*.html
 *.md
 *.jpg
 *.bmp
 *.png
 *.log
 .vscode
-19**
-20**
-21**
+res
+20*
