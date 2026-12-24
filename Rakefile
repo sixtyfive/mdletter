@@ -1,9 +1,13 @@
 require 'date'
 require 'pathname'
+require 'yaml'
 
 SHARED_TEMPLATES = File.join(__dir__, 'templates')
-SHARED_RES = File.join(__dir__, 'res')
+SHARED_RES = File.expand_path('../res', __dir__)
+SHARED_PLACEHOLDERS = File.join(SHARED_RES, 'placeholders.yml')
 PLACEHOLDER = /\{[A-Z][A-Z_]*\}/
+FILLER_WORDS = %w[der die das des dem den ein eine einer eines und von vom the a an of and]
+CV_NAMES = %w[lebenslauf cv resume curriculum-vitae]
 GERMAN_MONTHS = %w[Januar Februar März April Mai Juni Juli August September Oktober November Dezember]
 
 def sensible_browser_binary
@@ -53,30 +57,53 @@ def language_of(md, text)
   template_name_for(md)[/-(de|en)\z/, 1] || front_matter_of(text)[/^lang: *['"]?(de|en)/, 1] || 'de'
 end
 
-def today_in(language)
-  today = Date.today
-  return today.strftime('%-d %B %Y') if language == 'en'
+def date_in(language, date)
+  return date.strftime('%-d %B %Y') if language == 'en'
 
-  "#{today.day}. #{GERMAN_MONTHS[today.month - 1]} #{today.year}"
+  "#{date.day}. #{GERMAN_MONTHS[date.month - 1]} #{date.year}"
 end
 
-# The Markdown with {DATE} replaced by today's date. Other placeholders are kept,
-# but quoted in the front matter, where YAML would take the braces for a mapping.
+# A value as it is printed; nil if it is not set.
+def printed_value(name, value, language)
+  return date_in(language, value) if value.is_a?(Date)
+  return if value.to_s.strip.empty?
+  return value.to_s unless name == 'SALARY_EXPECTATION' && value.is_a?(Integer)
+
+  grouped = value.to_s.gsub(/(?<=\d)(?=(\d{3})+\z)/, language == 'en' ? ',' : '.')
+  language == 'en' ? "€#{grouped} gross per year" : "#{grouped} € brutto im Jahr"
+end
+
+# What placeholders stand for: {DATE} is today; the others are set in
+# res/placeholders.yml or, for one document, under `placeholders` in its front matter.
+def placeholder_values(front_matter, language)
+  shared = File.exist?(SHARED_PLACEHOLDERS) ? YAML.safe_load_file(SHARED_PLACEHOLDERS, permitted_classes: [Date]) : nil
+  own = (YAML.safe_load(front_matter, permitted_classes: [Date]) || {})['placeholders']
+  [shared, own].each_with_object('DATE' => date_in(language, Date.today)) do |values, all|
+    (values || {}).each do |name, value|
+      printed = printed_value(name, value, language)
+      all[name] = printed if printed
+    end
+  end
+end
+
+# The Markdown with its placeholders replaced. Those without a value are kept, but
+# quoted in the front matter, where YAML would take the braces for a mapping.
 def source_of(md)
   text = File.read(md, encoding: 'UTF-8')
-  text = text.gsub('{DATE}', today_in(language_of(md, text)))
-  open_placeholders = text.scan(PLACEHOLDER).uniq
-  warn "\e[1;33m#{md}: still to be filled in: #{open_placeholders.join(', ')}\e[0m" if open_placeholders.any?
-
   front_matter = front_matter_of(text)
   quoted = front_matter.gsub(/^( *- |[\w-]+: +)([^'"\n].*)$/) do
     key, value = $1, $2
     value.match?(PLACEHOLDER) ? "#{key}'#{value.gsub("'", "''")}'" : "#{key}#{value}"
   end
-  quoted + text[front_matter.length..]
+  values = placeholder_values(quoted, language_of(md, text))
+  text = (quoted + text[front_matter.length..]).gsub(PLACEHOLDER) { |name| values.fetch(name[1..-2], name) }
+
+  open_placeholders = text.scan(PLACEHOLDER).uniq
+  warn "\e[1;33m#{md}: still to be filled in: #{open_placeholders.join(', ')}\e[0m" if open_placeholders.any?
+  text
 end
 
-# Images missing next to the document are taken from mdletter's `res` folder.
+# Images missing next to the document are taken from the `res` folder next to mdletter.
 def shared_image_options(front_matter)
   %w[photo signature].flat_map do |key|
     file = front_matter[/^#{key}: *(.+?) *$/, 1]
@@ -95,6 +122,47 @@ def pandoc_options_for(md, text)
   reader += '+hard_line_breaks' if front_matter.match?(/^hard_line_breaks: true$/)
   css, layout = template_for(template_name_for(md))
   ['--from', reader, *shared_image_options(front_matter), *css.flat_map { |f| ['--css', f] }, '--template', layout]
+end
+
+# "Abschlusszeugnis der Berufsschule" => "abschlusszeugnis-berufsschule"
+def attachment_key(name)
+  words = name.downcase.gsub(/[äöüß]/, 'ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss')
+              .unicode_normalize(:nfd).gsub(/\p{Mn}/, '').scan(/[a-z0-9]+/)
+  (words - FILLER_WORDS).join('-').sub(/\Aabiturs?zeugnis/, 'abizeugnis')
+end
+
+# The PDF for an entry of the letter's `attachments`, or nil. The CV is the one
+# compiled from the document folder, preferably in the letter's language.
+def attachment_file(name, language)
+  key = attachment_key(name)
+  if CV_NAMES.include?(key)
+    cv = ["cv-#{language}.pdf", 'cv.pdf', *Dir['cv-*.pdf'].sort].find { |f| File.exist?(f) }
+    return cv if cv
+  end
+
+  files = ['.', 'attachments', File.join(SHARED_RES, 'attachments')].flat_map { |dir| Dir[File.join(dir, '*.pdf')].sort }
+  exact = files.find { |f| attachment_key(File.basename(f, '.pdf')) == key }
+  return exact if exact
+
+  # "Prüfungszeugnis Bachelor of Arts" may be pruefungszeugnis-uni.pdf if no
+  # other file starts with that word.
+  close = files.select { |f| attachment_key(File.basename(f, '.pdf')).split('-').first == key.split('-').first }
+  return unless close.map { |f| File.basename(f) }.uniq.one?
+
+  warn "\e[1;33m'#{name}': no exact match, taking #{File.basename(close.first)}\e[0m"
+  close.first
+end
+
+# The entries of the letter's `attachments` and their PDFs (nil if missing).
+def attachments_of(md, text)
+  metadata = YAML.safe_load(front_matter_of(text), permitted_classes: [Date]) || {}
+  names = Array(metadata['attachments']).flat_map { |entry| entry.to_s.split(/\s*,\s*/) }
+  names.to_h { |name| [name, attachment_file(name, language_of(md, text))] }
+end
+
+def missing_attachments_message(attachments)
+  missing = attachments.select { |_, file| file.nil? }.keys
+  "No PDF found for these attachments: #{missing.join(', ')}" if missing.any?
 end
 
 def in_target(&block)
@@ -129,6 +197,9 @@ task :all do
       IO.popen(cmd, 'w', external_encoding: 'UTF-8') { |pandoc| pandoc.write(text) }
       raise "pandoc failed for '#{md}'!" unless $?.success?
 
+      message = missing_attachments_message(attachments_of(md, text)) if name == 'letter'
+      warn "\e[1;31m#{md}: #{message}\e[0m" if message
+
       puts "\e[1;34m#{md} => #{name}.pdf\e[0m"
       cmd = [@chromish, '--headless', '--disable-gpu', '--no-pdf-header-footer', '--no-margins', "--print-to-pdf=#{name}.pdf", "#{name}.html"]
       puts cmd.join(' ')
@@ -137,12 +208,21 @@ task :all do
   end
 end
 
-desc '*.pdf => single file'
+desc 'letter.pdf + the attachments it lists => single file'
 task :collate do
   in_target do
+    raise "No letter.md in '#{Dir.pwd}'!" unless File.exist?('letter.md')
+    raise 'No letter.pdf yet; run the `all` task first!' unless File.exist?('letter.pdf')
+
+    # An outdated one must not pass for the current application.
+    rm_f 'collation.pdf'
+    attachments = attachments_of('letter.md', source_of('letter.md'))
+    message = missing_attachments_message(attachments)
+    raise message if message
+
+    attachments.each { |name, file| puts "#{name} => #{file}" }
     outname = 'collation.pdf'
-    infiles = Dir['*.pdf'] - [outname]
-    cmd = ['gs', '-dBATCH', '-dNOPAUSE', '-q', '-sDEVICE=pdfwrite', "-sOutputFile=#{outname}", *infiles.sort]
+    cmd = ['gs', '-dBATCH', '-dNOPAUSE', '-q', '-sDEVICE=pdfwrite', "-sOutputFile=#{outname}", 'letter.pdf', *attachments.values.uniq]
     puts cmd.join(' ')
     system(*cmd, exception: true)
   end

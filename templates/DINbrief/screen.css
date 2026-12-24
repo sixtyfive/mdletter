@@ -1,6 +1,6 @@
 @font-face {
   font-family: 'Avenir';
-  src: url('../fonts/AvenirLTStd-Book.woff') format('woff');
+  src: url('../../../res/fonts/AvenirLTStd-Book.woff') format('woff');
 }
 
 body{padding:2em; font: normal 10.5pt/1.4em sans-serif !important;}
