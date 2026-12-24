@@ -222,7 +222,7 @@ task :collate do
 
     attachments.each { |name, file| puts "#{name} => #{file}" }
     outname = 'collation.pdf'
-    cmd = ['gs', '-dBATCH', '-dNOPAUSE', '-q', '-sDEVICE=pdfwrite', "-sOutputFile=#{outname}", 'letter.pdf', *attachments.values.uniq]
+    cmd = ['pdfunite', 'letter.pdf', *attachments.values.uniq, outname]
     puts cmd.join(' ')
     system(*cmd, exception: true)
   end

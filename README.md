@@ -98,7 +98,7 @@ Problems with converting HTML to PDF via Chromium (or Chrome) are unfortunately 
 - [rake](https://ruby.github.io/rake/)
 - [Pandoc](https://pandoc.org/) for converting the Markdown to HTML
 - [Chromium](https://www.chromium.org/getting-involved/download-chromium/) or Google Chrome, only if you wish to convert the HTML into a PDF as well
-- [Ghostscript](https://www.ghostscript.com/), only if you wish to join PDFs
+- [poppler](https://poppler.freedesktop.org/) (`pdfunite`), only if you wish to join PDFs
 
 # Similar Projects
 

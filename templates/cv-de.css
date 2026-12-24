@@ -33,16 +33,14 @@ main ul li::before{content:"\25e6";color:orange;display:inline-block;width:1em;m
   @page{margin:15mm 20mm 15mm 25mm; size:210mm 297mm;}
   #content{margin-top:25mm;} /* 20+25=45mm for first page */
   #content,ul,li{display:block;width:100%;}
-  img,pre,blockquote,table,figure,dt,dd,ul,li{page-break-inside:avoid;}
+  img,pre,blockquote,table,figure,dd > p,li{page-break-inside:avoid;}
+  h3,dd > p{page-break-after:avoid;} /* keep headings with what follows */
   #photo{height:150px;}
   #coordinates{line-height:1.2;margin-top:88px;}
   main dl{grid-template-columns:38mm auto;}
   ul{margin:0 !important;padding-top:0;max-width:130mm;}
+  main > ul{width:auto;max-width:none;columns:2;column-gap:10mm;} /* skills, languages, hobbies */
   html,body{padding:0; margin:0;}
   #content{width: 190mm;}
   h3{font-size:125%;margin-bottom:1em;}
-
-  /* manual corrections */
-  /* h3#werkzeuge{page-break-before:always;} */
-  h3#hobbys{page-break-before:always;}
 }
