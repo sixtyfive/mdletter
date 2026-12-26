@@ -45,6 +45,7 @@ attachments:
   The second entry above becomes `abschlusszeugnis-hogwarts.pdf`, looked for in the document folder, its `attachments` folder and `res/attachments`.
 - If there is no such file, but exactly one that starts with the same word, that one is taken and reported.
 - If an entry has no PDF, nothing is joined, an older `collation.pdf` is removed and the missing ones are listed.
+- It also writes `attachments.pdf` with just the attachments, without the letter and the CV, unless there are none besides the CV.
 
 To list available tasks, `rake -f mdletter/Rakefile -T`.
 

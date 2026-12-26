@@ -215,7 +215,7 @@ task :collate do
     raise 'No letter.pdf yet; run the `all` task first!' unless File.exist?('letter.pdf')
 
     # An outdated one must not pass for the current application.
-    rm_f 'collation.pdf'
+    rm_f %w[collation.pdf attachments.pdf]
     attachments = attachments_of('letter.md', source_of('letter.md'))
     message = missing_attachments_message(attachments)
     raise message if message
@@ -225,6 +225,16 @@ task :collate do
     cmd = ['pdfunite', 'letter.pdf', *attachments.values.uniq, outname]
     puts cmd.join(' ')
     system(*cmd, exception: true)
+
+    # Just the attachments, without the letter and the CV that the letter may list.
+    others = attachments.reject do |name, file|
+      CV_NAMES.include?(attachment_key(name)) || File.basename(file) == 'letter.pdf'
+    end.values.uniq
+    if others.any?
+      cmd = ['pdfunite', *others, 'attachments.pdf']
+      puts cmd.join(' ')
+      system(*cmd, exception: true)
+    end
   end
 end
 
